@@ -1,5 +1,7 @@
 # 双 AUBO i5H 影子仿真（第一阶段）
 
+> 当前分支：`linux`。Ubuntu 22.04 x86_64部署步骤见 [LINUX_DEPLOYMENT.md](LINUX_DEPLOYMENT.md)。Windows稳定版本保存在`main`分支和`windows-v1.0`标签。
+
 用于第一阶段“双主手—双 AUBO”方案的 MuJoCo 影子仿真。普通入口保持完全离线；双主手入口可以读取真实 OMEGA7/OMEGA6，但仍然只控制 MuJoCo，不连接 AUBO 控制柜、倍福或 ADS。
 
 > 这不是安全认证模型，也不能作为碰撞放行、实机控制或临床用途的依据。真实系统必须独立使用控制柜安全 I/O、急停和经过验证的安全系统。
@@ -116,7 +118,7 @@ python run_omega_mujoco.py
 
 控制一段距离后停止时先看控制窗口状态：出现“位移限幅”或“姿态限幅”表示达到一次离合的映射范围，应松开按钮/张开夹爪，将主手移回舒适位置，再重新接合；出现“仿真安全锁存”表示触发碰撞或禁区，需要处理目标后执行安全复位。离合回中是有限行程主手控制较大机械臂工作空间的正常操作。
 
-控制窗口末尾显示 `H/S/V`：H是双主手及重力补偿线程频率，目标1000 Hz；S是MuJoCo物理步频，目标500 Hz；V是界面与画中画频率，目标60 Hz。`数据龄期`超过50 ms时，TCP目标自动冻结并要求重新接合离合。实时参数位于 `omega_teleoperation.realtime`。1 kHz是调度目标，不代表普通Python/Windows具备硬实时保证，应以运行时实测值为准。
+控制窗口末尾显示 `H/S/V`：H是双主手及重力补偿线程频率，目标1000 Hz；S是MuJoCo物理步频，目标500 Hz；V是界面与画中画频率，目标60 Hz。`数据龄期`超过50 ms时，TCP目标自动冻结并要求重新接合离合。实时参数位于 `omega_teleoperation.realtime`。1 kHz是调度目标，不代表普通Python/Linux具备硬实时保证，应以运行时实测值为准。
 
 映射参数集中在 `config/scene.json` 的 `omega_teleoperation`：
 
@@ -135,7 +137,7 @@ python run_omega_mujoco.py
 
 - 当前是 i5 模型，不是厂家确认的 i5H CAD/MJCF；拿到 i5H 的 CAD、惯量、TCP 和零位数据后应替换并重新验证。
 - 仿真收敛精度不等于真实绝对定位精度。实机前需要标定双臂基座外参、关节零偏、工具 TCP、主手坐标系及手眼关系。
-- 双主手当前只在 Windows 下通过 `dhd64.dll` 工作；Linux 动态库加载和设备规则尚未实现。
+- Linux分支通过 `ctypes.CDLL` 加载官方 `libdhd.so`；实际设备测试仍需在Linux主机安装SDK和udev规则后完成。
 - 当前只有主手重力补偿，没有碰撞力、虚拟墙或 AUBO 反馈力。
 - 尚未加入 ADS、TwinCAT、AUBO SDK 或网络通信。下一阶段应完成坐标方向验证和双臂主从操作记录，再建立与仿真完全隔离的 `AuboSdkAdapter`；实机接口默认禁用，单独审查后才可启用。
 

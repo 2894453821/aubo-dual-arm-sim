@@ -1,11 +1,13 @@
 """
 文件作用：
-    使用 Python ctypes 加载 Force Dimension Haptic SDK 的 ``dhd64.dll``，
+    使用 Python ctypes 加载 Force Dimension Haptic SDK。Windows加载
+    ``dhd64.dll``，Linux x86_64加载官方SDK中的 ``libdhd.so``，
     只读采集一台 OMEGA6/OMEGA7 的位置、姿态、按键和通信频率；
     对具有夹持器的 OMEGA7 额外读取夹持器开度。
 
 输入：
-    - SDK 根目录，默认是项目同级的 ``sdk-3.17.7``；
+    - SDK 根目录，默认是项目同级的 ``sdk-3.17.7``，也可通过环境变量
+      ``FORCE_DIMENSION_SDK_ROOT`` 指定；
     - OMEGA7 设备编号，第一台设备为 0；
     - 设备位置和夹持器开度由 DHD 返回，统一使用米；
     - 姿态使用设备基座坐标系下的 3×3 旋转矩阵。
@@ -38,7 +40,44 @@ from pathlib import Path
 import numpy as np
 
 
-DEFAULT_SDK_ROOT = Path(__file__).resolve().parents[2] / "sdk-3.17.7"
+DEFAULT_SDK_ROOT = Path(
+    os.environ.get(
+        "FORCE_DIMENSION_SDK_ROOT",
+        Path(__file__).resolve().parents[2] / "sdk-3.17.7",
+    )
+)
+
+
+def _resolve_dhd_library(sdk_root: Path) -> Path:
+    """根据平台和SDK目录查找DHD动态库，支持环境变量显式覆盖。"""
+    explicit = os.environ.get("DHD_LIBRARY_PATH")
+    if explicit:
+        library = Path(explicit).expanduser().resolve()
+        if library.is_file():
+            return library
+        raise Omega7Error(f"DHD_LIBRARY_PATH指向的文件不存在：{library}")
+
+    if os.name == "nt":
+        candidates = [sdk_root / "bin" / "dhd64.dll"]
+    elif os.name == "posix":
+        candidates = [
+            sdk_root / "lib" / "libdhd.so",
+            sdk_root / "lib" / "release" / "lin-x86_64-gcc" / "libdhd.so",
+            sdk_root / "bin" / "libdhd.so",
+        ]
+        candidates.extend(sorted(sdk_root.rglob("libdhd.so")))
+        candidates.extend(sorted(sdk_root.rglob("libdhd.so.*")))
+    else:
+        raise Omega7Error(f"暂不支持当前操作系统：{os.name}")
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    expected = "dhd64.dll" if os.name == "nt" else "libdhd.so"
+    raise Omega7Error(
+        f"在SDK目录中找不到{expected}：{sdk_root}；"
+        "可设置FORCE_DIMENSION_SDK_ROOT或DHD_LIBRARY_PATH"
+    )
 
 
 class Omega7Error(RuntimeError):
@@ -67,18 +106,18 @@ class Omega7Sample:
 
 
 class Omega7Reader:
-    """Force Dimension DHD 的 Windows 64 位只读封装。"""
+    """Force Dimension DHD 的 Windows/Linux x86_64 ctypes封装。"""
 
     def __init__(self, sdk_root: str | Path = DEFAULT_SDK_ROOT, device_id: int = 0) -> None:
-        if os.name != "nt":
-            raise Omega7Error("当前版本只配置了 Windows dhd64.dll；Linux 后端将在部署阶段加入")
         if not 0 <= device_id <= 127:
             raise ValueError("device_id 必须在 0 到 127 之间")
         if ctypes.sizeof(ctypes.c_void_p) != 8:
-            raise Omega7Error("dhd64.dll 必须由 64 位 Python 加载")
+            raise Omega7Error("DHD动态库必须由64位Python加载")
 
         self.sdk_root = Path(sdk_root).expanduser().resolve()
-        self.dll_path = self.sdk_root / "bin" / "dhd64.dll"
+        self.library_path = _resolve_dhd_library(self.sdk_root)
+        # 保留旧属性名，避免已有外部检查代码失效。
+        self.dll_path = self.library_path
         # device_index 是操作系统的枚举顺序；dhdOpenID() 的返回值才是
         # 后续 SDK 调用必须使用的设备 ID。两者不能假定相等。
         self.device_index = int(device_id)
@@ -87,12 +126,13 @@ class Omega7Reader:
         self._gravity_compensation_enabled = False
         self._dll_directory_handle = None
 
-        if not self.dll_path.is_file():
-            raise Omega7Error(f"找不到 DHD 动态库：{self.dll_path}")
-
-        # Windows SDK 使用 __stdcall，因此必须使用 WinDLL 而不是 CDLL。
-        self._dll_directory_handle = os.add_dll_directory(str(self.dll_path.parent))
-        self._dhd = ctypes.WinDLL(str(self.dll_path))
+        if os.name == "nt":
+            # Windows SDK使用__stdcall，必须使用WinDLL。
+            self._dll_directory_handle = os.add_dll_directory(str(self.library_path.parent))
+            self._dhd = ctypes.WinDLL(str(self.library_path))
+        else:
+            # Linux SDK使用标准C调用约定，依赖由LD_LIBRARY_PATH/系统链接器解析。
+            self._dhd = ctypes.CDLL(str(self.library_path))
         self._declare_function_signatures()
 
     def _declare_function_signatures(self) -> None:
