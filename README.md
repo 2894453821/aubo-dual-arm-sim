@@ -4,6 +4,10 @@
 
 > 这不是安全认证模型，也不能作为碰撞放行、实机控制或临床用途的依据。真实系统必须独立使用控制柜安全 I/O、急停和经过验证的安全系统。
 
+## Windows 环境安装
+
+迁移到另一台 Windows 电脑时，请先阅读 [WINDOWS_ENVIRONMENT.md](WINDOWS_ENVIRONMENT.md)，再使用 [requirements-windows.txt](requirements-windows.txt) 创建 Python 3.11 环境。不要复制旧电脑的 `.conda-env` 文件夹。
+
 ## 今天完成的内容
 
 - 完成双 AUBO 外向水平侧装场景：中心距 600 mm、支架高度约 1400 mm、中央长方体立柱和双侧安装支架。
